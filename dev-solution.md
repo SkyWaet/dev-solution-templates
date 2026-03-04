@@ -2,52 +2,116 @@
 
 ## 1. Введение
 
-«Электронный кошелек» — это учебный проект, реализующий прототип распределённой системы для перевода средств между пользователями. Система позволяет безопасно и удобно переводить деньги, просматривать историю операций и пополнять баланс через внешние платёжные сервисы. Проект демонстрирует ключевые принципы построения отказоустойчивых и масштабируемых распределённых приложений.
-- **Цель проекта:** реализовать прототип распределённой системы, позволяющей пользователям переводить друг другу деньги.  
-- **Задачи:** закрепить теоретические основы распределённых систем (масштабируемость, отказоустойчивость, консистентность) через практическую реализацию.  
-- **Основания для разработки:** учебный проект в рамках курса «Основы распределённых вычислений».  
-- **Команда:** Слепенков Глеб, IT разнорабочий 
+«Электронный кошелек» — это концепт распределённой системы для управления балансом пользователей и выполнением финансовых операций (пополнение, переводы, списание, возврат). Проект спроектирован с учетом требований к высоким нагрузкам (Highload), обеспечения строгой финансовой консистентности и отказоустойчивости. Архитектура построена на базе Ledger-модели, гарантируя, что источником правды по деньгам является иммутабельный журнал операций, что предотвращает "двойные списания" и обеспечивает надежность даже при сбоях и параллельных запросах.
 
 ---
 
 ## 2. Глоссарий
 | Термин        | Определение |
 |---------------|-------------|
-| Пользователь  | Зарегистрированный клиент системы. |
-| Счет          | Учетная запись пользователя, предназначенная для управления денежными средствами | 
-| Баланс        | Сумма средств на счёте пользователя. |
-| Операция      | Совокупность действий, осуществляемых со счетами пользователей |
-| Перевод       | Операция списания средств со счета одного пользователя с последующим их зачислением на счет другого пользователя. |
-| Транзакция    | Атомарная последовательность операций над балансами. |
-| API Gateway   | Точка входа для всех клиентских запросов. |
-| Реплика       | Копия данных, поддерживаемая для отказоустойчивости. |
-| Консистентность | Свойство, гарантирующее согласованность состояния данных между репликами. |
+| User (Пользователь) | Зарегистрированный клиент системы. |
+| Account (Счет/Кошелек) | Учетная запись пользователя, предназначенная для управления денежными средствами. | 
+| Balance (Баланс) | Текущее финансовое состояние счёта. Поскольку холдирование не используется, баланс всегда отражает только доступные средства (available). |
+| Ledger (Журнал операций) | Иммутабельный источник правды, хранящий записи всех финансовых транзакций в системе. |
+| Idempotency Key (Ключ идемпотентности) | Уникальный идентификатор запроса от клиента, обеспечивающий безопасный повтор операций без риска дублирования. |
+| Payment / Debit (Оплата / Списание) | Мгновенное прямое списание средств со счета пользователя. |
+| Refund (Возврат) | Операция полного возврата средств на счет пользователя по ранее выполненному списанию. |
+| Top-up (Пополнение) | Пополнение счета через внешний платежный сервис. |
+| Transfer (Перевод) | Операция списания средств со счета одного пользователя с зачислением другому. |
+| Transaction (Транзакция) | Атомарная последовательность операций над балансами. |
+| API Gateway (Шлюз API) | Точка входа для всех клиентских запросов. |
+| Replica (Реплика) | Копия данных, поддерживаемая для отказоустойчивости и чтения. |
+| Consistency (Консистентность) | Свойство, гарантирующее финансовую согласованность состояния данных между репликами и отсутствие аномалий. |
 
 ---
 
 ## 3. Функциональные требования
 Система должна предоставлять следующие функции:
-1. Пополнение счёта через внешний источник.  
-2. Перевод денег между пользователями.  
-3. Просмотр баланса и истории операций.  
+1. **Top-up (Пополнение):** Пополнение счёта через внешнего провайдера (коллбек асинхронный).
+2. **Transfer (Перевод):** P2P переводы денег между пользователями системы. Пользователь не может уйти в минус (отсутствие овердрафта).
+3. **Payment (Оплата):** Прямое мгновенное списание средств с баланса (Debit).
+4. **Refund (Возврат):** Полный возврат ранее списанных средств обратно на счёт пользователя.
+5. **History & Balance (Просмотр):** Запрос текущего баланса и постраничной истории операций пользователя.
 
-### Ограничения на предметную область
-
-1. Кошелек работает лишь с одной валютой - Российский Рубль.
-2. Пополнить счет можно лишь через банковскую карту.
+### Архитектурные ограничения и принципы
+1. **Ledger as a Source of Truth:** Баланс пользователя опирается на журнал операций (Ledger), который хранит иммутабельную (неизменяемую) историю перемещения средств.
+2. **Идемпотентность:** Все конечные точки API, изменяющие баланс, требуют передачи `Idempotency-Key` для защиты от двойных списаний/начислений при сетевых повторах (retries) и дубликатах вебхуков.
+3. Система работает только с одной валютой (Российский Рубль).
+4. Для упрощения архитектуры не используются механики холдирования (Hold -> Capture) и фоновые сверки транзакций с провайдером (Reconciliation).
 
 ---
 
 ## 4. Нефункциональные требования
-- **Доступность:** 99.9%.  
-- **Масштабируемость:** возможность увеличения числа узлов без модификации логики.  
-- **Время отклика:** ≤ 200 мс в условиях локальной сети.  
-- **Отказоустойчивость:** система должна продолжать работать при сбое одного из узлов.  
-- **Консистентность:** отсутствие «двойных списаний».  
+- **Высокие нагрузки (Highload Metric Targets):**
+  - Аудитория: 3 млн MAU, 400 тыс DAU.
+  - Пиковая нагрузка на запись (операции и коллбеки): до 5 000 RPS.
+  - Пиковая нагрузка на чтение (баланс, история): 20 000 – 30 000 RPS (Read-heavy).
+- **Надежность и корректность:**
+  - Нулевая терпимость к потере подтвержденной операции (гарантия сохранности денег).
+  - Устойчивость баланса к состояниям гонки (race conditions) при параллельных запросах.
+  - Доступность API: 99.9%.
+- **Время отклика (P95 Latency):**
+  - Чтение баланса: ≤ 100–150 мс.
+  - Инициация транзакции: < 300 мс (не учитывая время ответа внешнего провайдера).
 
 ---
 
-## 5. Пользовательские сценарии
+## 5. Модель данных (Data Model & Ledger)
+
+В основе финансовой системы лежит **Ledger (Журнал операций)**. Мы используем модель двойной записи (Double-entry) как наиболее надежный паттерн для финтеха, либо упрощенный Account-based ledger, где каждая транзакция порождает две проводки счета отправителя и получателя (при внутренних переводах) или системного транзитного счета при внешних пополнениях/списаниях.
+
+### 5.1. Основные сущности (Схема БД)
+
+```mermaid
+erDiagram
+    ACCOUNT {
+        uuid id PK
+        uuid user_id
+        decimal balance "Denormalized for fast read"
+        timestamp created_at
+        timestamp updated_at
+    }
+    
+    TRANSACTION {
+        uuid id PK
+        varchar type "TOPUP, TRANSFER, PAYMENT, REFUND"
+        varchar status "PENDING, SUCCEEDED, FAILED"
+        uuid source_account_id
+        uuid target_account_id
+        decimal amount
+        varchar idempotency_key "UNIQUE INDEX"
+        timestamp created_at
+    }
+
+    LEDGER_ENTRY {
+        uuid id PK
+        uuid transaction_id FK
+        uuid account_id FK
+        decimal amount "Negative if DEBIT, Positive if CREDIT"
+        timestamp created_at
+    }
+
+    ACCOUNT ||--o{ TRANSACTION : "initiates"
+    TRANSACTION ||--|{ LEDGER_ENTRY : "generates"
+    ACCOUNT ||--o{ LEDGER_ENTRY : "has"
+```
+
+1. **`ACCOUNT`**: Хранит текущий баланс пользователя. Это *денормализованное* значение, которое обновляется синхронно или асинхронно после записи в Ledger. Позволяет быстро отдавать ответ на GET `/balance`.
+2. **`TRANSACTION`**: Фиксирует бизнес-смысл операции (списание, пополнение). Статусная модель: `PENDING` (ожидаем провайдера) -> `SUCCEEDED` / `FAILED`.
+3. **`LEDGER_ENTRY`**: Финансовые проводки. Для каждой успешной транзакции создается минимум 2 записи (например, -100 со счета A, +100 на счет B). 
+
+### 5.2. Идемпотентность и дедупликация
+На таблице `TRANSACTION` создается **Unique Constraint** по полям `(source_account_id, idempotency_key)`. При попытке повторного (retry) запроса от клиента или платформы, база вернёт ошибку дубликата (Duplicate Key Error), и система просто вернет ранее зафиксированный статус операции, избегая "двойного списания".
+
+### 5.3. Шардирование для балансировки нагрузки
+При целевой нагрузке (3 млн MAU, 30k RPS SELECT, 5k RPS INSERT) одна реляционная БД (например, PostgreSQL) не справится с I/O в таблице Ledger.
+*   **Стратегия шардирования**: Шардирование по Hash от `account_id`.
+*   Все данные одного кошелька (`ACCOUNT`, его `LEDGER_ENTRY`) всегда лежат на одном физическом шарде.
+*   *Особенность P2P-переводов*: Если отправитель и получатель находятся на разных шардах, транзакция должна выполняться с использованием **паттерна 2PC (Two-Phase Commit)** или **Saga / Transactional Outbox**, чтобы гарантировать распределенную консистентность денег.
+
+---
+
+## 6. Пользовательские сценарии
 
 ### Сценарий: просмотр баланса
 1. Пользователь запрашивает баланс своего аккаунта через клиентское приложение.
@@ -70,197 +134,204 @@
 1. Пользователь запрашивает историю операций через клиентское приложение
 2. Система возвращает пользователю историю операций
 
-## 6. Архитектура
+## 7. Архитектура (Highload Architecture)
+
+Архитектура системы построена на микросервисах с акцентом на высокую доступность, быстрое чтение и надежную асинхронную обработку (CQRS и Event-Driven).
 
 Основные компоненты:
 
-1. API Gateway — входная точка в систему, отвечает за маршрутизацию клиентских запросов
-2. Bank — основной сервис, отвечающий за проведение переводов и изменение баланса
-3. BankCardAdapter — сервис, отвечающий за интеграцию с внешними платёжными системами (например, банковскими картами)
-4. Bank DB — база данных сервиса Bank, транзакционная
-5. Analytics — сервис, предоставляющий аналитические данные
-6. Analytics DB — база данных сервиса Analytics, аналитическая
-7. Message Broker — брокер сообщений, обеспечивающий асинхронную передачу данных из Bank в Analytics
+1. **API Gateway** — входная точка, обеспечивает роутинг, Rate Limiting (защита от фрода/DDoS) и аутентификацию.
+2. **Wallet Service** — 핵심 사업 сервис (Core Domain) для валидации операций, изменения баланса и записи в Ledger.
+3. **Payment Provider Adapter** — интеграционный микросервис. Принимает коллбеки (вебхуки) от внешних платёжных шлюзов, нормализует их и перекладывает в очередь (или напрямую вызывает Wallet Service, если синхронно).
+4. **History & Analytics Service** — CQRS read-модель. Отдает клиенту историю транзакций, разгружая основную пишущую базу данных.
+5. **Sharded Ledger DB (PostgreSQL / CockroachDB)** — кластер транзакционной БД, разбитый на шарды по `account_id`. Содержит иммутабельный источник правды о деньгах.
+6. **Balance Cache (Redis Cluster)** — In-Memory кэш для денормализованных балансов. Позволяет мгновенно отвечать на GET `/balance` (выдерживает > 30k RPS) без нагрузки на базу данных.
+7. **Message Broker (Kafka)** — обеспечивает асинхронную доставку потока событий: от `Wallet Service` (Ledger-события) в `History Service`, а также используется для асинхронного процессинга коллбеков.
 
 ```mermaid
 graph TD
   subgraph Client
     UserApp[Клиентское приложение]
   end
+  
   subgraph Gateway
-    APIGateway[API Gateway]
+    APIGateway[API Gateway & Rate Limiter]
   end
-  subgraph Services
-    Bank[Bank]
-    Analytics[Analytics]
-    BankCardAdapter[BankCardAdapter]
-    MessageBroker[Message Broker]
+  
+  subgraph Core Services
+    WalletService[Wallet Service]
+    HistoryService[History Service]
+    PaymentAdapter[Payment Provider Adapter]
   end
-  subgraph Databases
-    BankDB[(Bank DB)]
-    AnalyticsDB[(Analytics DB)]
-  end
-  subgraph External
-    PaymentService[Платёжный сервис]
+  
+  subgraph Caching & Queues
+    RedisCluster[(Balance Cache - Redis)]
+    KafkaQueue[[Message Broker - Kafka]]
   end
 
-  UserApp-->|REST/HTTP|APIGateway
-  APIGateway-->|gRPC/HTTP|Bank
-  APIGateway-->|gRPC/HTTP|BankCardAdapter
-  Bank-->|SQL|BankDB
-  Bank-->|Events|MessageBroker
-  MessageBroker-->|Events|Analytics
-  Analytics-->|SQL|AnalyticsDB
-  BankCardAdapter-->|API|PaymentService
-  BankCardAdapter-->|API|Bank
+  subgraph Persistence
+    LedgerDB[(Sharded Ledger DB)]
+    HistoryDB[(History DB)]
+  end
+  
+  subgraph External
+    PaymentProvider[Платёжный провайдер]
+  end
+
+  UserApp-->|HTTP|APIGateway
+  APIGateway-->|gRPC/HTTP|WalletService
+  APIGateway-->|gRPC/HTTP|HistoryService
+  PaymentProvider-->|API Webhook|PaymentAdapter
+  
+  %% Wallet Service interactions
+  WalletService-->|Read/Update|RedisCluster
+  WalletService-->|Transactions|LedgerDB
+  WalletService-->|Publish events (Outbox)|KafkaQueue
+  
+  %% Payment webhooks flow
+  PaymentAdapter-->|Publish normalized callback|KafkaQueue
+  WalletService-->|Initiate Payment|PaymentProvider
+  
+  %% CQRS History flow
+  KafkaQueue-->|Consume CDC/Events|HistoryService
+  HistoryService-->|Read/Write|HistoryDB
 ```
 
-## 7. Технические сценарии
+### 7.1. Гарантии доставки и паттерн Transactional Outbox
+Для надежной пересылки бизнес-событий в Kafka используется паттерн **Transactional Outbox**. `Wallet Service` в рамках одной атомарной СУБД-транзакции пишет и изменения в Ledger-таблицы, и событие перевода в связанную таблицу `outbox_events`. Затем фоновый процесс (или CDC система типа Debezium) вычитывает эти записи и публикует в `Kafka`. Это даёт гарантию **At-least-once** доставки и защищает от сетевых «разрывов» между БД и Message Broker'ом.
 
-### Сценарий: просмотр баланса
+---
+
+## 8. Контракты API и Технические сценарии
+
+### Сценарий: просмотр баланса (Read-Heavy 30k RPS)
 
 1. Клиент отправляет в API Gateway запрос GET /accounts/{accountId}/balance.
-2. API Gateway перенаправляет запрос в сервис Bank для получения текущего баланса.
-3. Bank возвращает текущий баланс для указанного аккаунта.
-4. API Gateway возвращает клиенту ответ с балансом.
+2. API Gateway перенаправляет запрос в сервис Wallet Service.
+3. Wallet Service обращается к Redis (Balance Cache), чтобы мгновенно получить денормализованный баланс.
+4. В случае отсутствия кэша (Cache Miss), актуальный баланс считывается из базы (в идеале вычисляется на основе Ledger DB) и сохраняется в кэш.
+5. Запрос возвращается клиенту.
 
 ```mermaid
 sequenceDiagram
   participant Client
   participant APIGateway
-  participant Bank
-  participant BankDB
+  participant WalletService
+  participant BalanceCache as Redis (Cache)
+  participant LedgerDB
 
   Client->>APIGateway: GET /accounts/{accountId}/balance
-  APIGateway->>Bank: Запрос баланса для {accountId}
-  Bank->>BankDB: SELECT balance FROM accounts WHERE id={accountId}
-  BankDB-->>Bank: Баланс (value)
-  Bank-->>APIGateway: Баланс (value)
+  APIGateway->>WalletService: Получить баланс {accountId}
+  WalletService->>BalanceCache: GET balance:{accountId}
+  
+  alt Cache Hit
+    BalanceCache-->>WalletService: Баланс (value)
+  else Cache Miss
+    WalletService->>LedgerDB: Прочитать баланс (из денормализованной Account)
+    LedgerDB-->>WalletService: Баланс (value)
+    WalletService->>BalanceCache: SET balance:{accountId} (value, TTL)
+  end
+  
+  WalletService-->>APIGateway: Баланс (value)
   APIGateway-->>Client: 200 OK (balance)
 ```
 
-### Сценарий: пополнение счёта через банковскую карту
+### Сценарий: пополнение счёта (Top-up через Webhook)
 
-1. Клиент отправляет в API Gateway запрос POST /accounts/{accountId}/topup с параметрами: сумма и данные карты.
-2. API Gateway перенаправляет запрос в сервис BankCardAdapter.
-3. BankCardAdapter инициирует операцию во внешнем платёжном сервисе.
-4. После подтверждения успешного списания средств BankCardAdapter отправляет запрос на увеличение баланса пользователя в сервис Bank.
-5. Bank сообщает об успешном пополнении BankCardAdapter, тот — API Gateway, а API Gateway — клиенту.
+Для обеспечения надежности и P95 Latency < 300ms для инициации операции используется асинхронное зачисление средств:
+1. Клиент запрашивает пополнение (POST /topups) с ключом идемпотентности.
+2. Wallet Service создает запись в БД (статус `PENDING`) и инициирует платеж у провайдера.
+3. Клиент получает статус инициации (200 OK pending) и Payment URL.
+4. При успешной оплате провайдер присылает асинхронный Webhook.
+5. Payment Provider Adapter нормализует коллбек и отправляет в Kafka.
+6. Wallet Service, как консьюмер топика, обрабатывает вебхук идемпотентно и совершает проводку двойной записи в Ledger DB, переводя статус в `SUCCEEDED`. Кэш баланса сбрасывается.
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant Gateway as API Gateway
+  participant Wallet as Wallet Service
+  participant Ledger as Ledger DB
+  participant PaymentProvider as Payment Provider
+  participant Adapter as Payment Adapter
+  participant Kafka as Kafka
+  
+  Client->>Gateway: POST /topups (amount, Idempotency-Key)
+  Gateway->>Wallet: Инициация пополнения
+  Wallet->>Ledger: INSERT transaction (status=PENDING)
+  Wallet->>PaymentProvider: Создать платеж (amount)
+  PaymentProvider-->>Wallet: payment_url / payment_id
+  Wallet-->>Client: 200 OK (status=PENDING, checkout_url)
+  
+  note over Client, PaymentProvider: Пользователь оплачивает на стороне провайдера...
+  
+  PaymentProvider->>Gateway: Webhook (payment_id, status=SUCCESS)
+  Gateway->>Adapter: Обработать webhook
+  Adapter->>Kafka: Publish Normalized PayEvent
+  Kafka->>Wallet: Consume PayEvent
+  
+  Wallet->>Ledger: UPDATE transaction (status=SUCCEEDED)
+  Wallet->>Ledger: INSERT ledger_entries (+amount)
+  note over Wallet, Ledger: Транзакция БД + Transactional Outbox
+  Wallet-->>Adapter: ACK (OK)
+```
+
+### Сценарий: выполнение P2P перевода
+
+Перевод — это синхронная операция, требующая гарантии защиты от двойного списания (race condition), поэтому требует блокировок СУБД на уровне строки.
+1. Шлюз валидирует запрос клиента и направляет в Wallet Service.
+2. Wallet Service открывает системную транзакцию (`BEGIN`).
+3. Берется блокировка `SELECT FOR UPDATE` на счет отправителя, проверяется достаточность средств.
+4. Вносятся изменения: запись в `TRANSACTION`, 2 проводки в `LEDGER_ENTRY`, денормализованные обновления балансов счетов A и B. Также пишется Outbox-событие в `outbox_events`. Транзакция коммитится (COMMIT).
+5. Кэш сбрасывается. Успех отдается пользователю.
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant Gateway as API Gateway
+  participant Wallet as Wallet Service
+  participant Ledger as Ledger DB
+  participant Redis as Balance Cache
+  participant Kafka as Kafka (Outbox)
+  participant History as History Service
+
+  Client->>Gateway: POST /transfers (toAccountId, amount, Idempotency-Key)
+  Gateway->>Wallet: Запрос перевода
+  
+  Wallet->>Ledger: BEGIN TRANSACTION
+  Wallet->>Ledger: SELECT account_A FOR UPDATE (Проверка баланса)
+  Wallet->>Ledger: INSERT transaction (SUCCEEDED)
+  Wallet->>Ledger: INSERT ledger_entries (A: -amount, B: +amount)
+  Wallet->>Ledger: UPDATE accounts balance
+  Wallet->>Ledger: INSERT outbox_event (TransferCreated)
+  Ledger-->>Wallet: COMMIT
+  
+  Wallet->>Redis: Invalidate/Update Cache: A and B
+  Wallet-->>Client: 200 OK / 201 Created
+  
+  note over Wallet, History: Асинхронный CQRS / Outbox flow
+  Wallet->>Kafka: CDC / Outbox Relay -> Publish Event
+  Kafka->>History: Consume Transfer Event
+  History->>HistoryDB: Обогащение и сохранение
+```
+
+### Сценарий: просмотр истории (CQRS Read Model)
+Для снятия нагрузки с транзакционной базы история читается из аналитической.
+1. Пользователь запрашивает свою историю (используя cursor-based пагинацию).
+2. Запрос уходит в History Service, который оптимизирован для сложных WHERE выборок.
+3. Отдается список операций.
 
 ```mermaid
 sequenceDiagram
   participant Client
   participant APIGateway
-  participant BankCardAdapter
-  participant PaymentService
-  participant Bank
+  participant History as History Service
+  participant HistoryDB
 
-  Client->>APIGateway: POST /accounts/{accountId}/topup (сумма, карта)
-  APIGateway->>BankCardAdapter: Запрос пополнения
-  BankCardAdapter->>PaymentService: Провести платёж
-  PaymentService-->>BankCardAdapter: Успех
-  BankCardAdapter->>Bank: Пополнить баланс пользователя
-  Bank-->>BankCardAdapter: Баланс пополнен
-  BankCardAdapter-->>APIGateway: Успех
-  APIGateway-->>Client: Баланс пополнен
+  Client->>APIGateway: GET /transactions?limit=10&cursor={cursor}
+  APIGateway->>History: Запрос операций
+  History->>HistoryDB: SELECT * FROM transactions WHERE account_id={...}
+  HistoryDB-->>History: Список операций
+  History-->>APIGateway: (transactions, next_cursor)
+  APIGateway-->>Client: 200 OK
 ```
-
-### Сценарий: выполнение перевода
-
-1. Клиент отправляет в API Gateway запрос POST /accounts/{accountId}/transfers с параметрами: recipientId и amount.
-2. API Gateway перенаправляет запрос в сервис Bank.
-3. Bank обращается к транзакционной базе данных Bank DB для проверки и обновления балансов отправителя и получателя.
-4. Bank DB подтверждает успешное выполнение транзакции.
-5. Bank отправляет событие о переводе в Message Broker.
-6. Analytics получает событие из Message Broker и обновляет аналитическую базу данных Analytics DB.
-7. Bank сообщает API Gateway об успешном завершении операции.
-8. API Gateway возвращает клиенту ответ о выполнении перевода.
-
-```mermaid
-sequenceDiagram
-  participant Client
-  participant APIGateway
-  participant Bank
-  participant BankDB
-  participant MessageBroker
-  participant Analytics
-  participant AnalyticsDB
-
-  Client->>APIGateway: POST /accounts/{accountId}/transfers (recipientId=B, amount=100)
-  APIGateway->>Bank: Запрос перевода
-  Bank->>BankDB: Проверить и обновить балансы
-  BankDB-->>Bank: OK
-  Bank->>MessageBroker: Событие о переводе
-  MessageBroker->>Analytics: Событие о переводе
-  Analytics->>AnalyticsDB: Обновить аналитику
-  Bank-->>APIGateway: Успех
-  APIGateway-->>Client: Перевод выполнен
-```
-
-### Сценарий: просмотр истории переводов
-1. Пользователь запрашивает историю переводов через клиентское приложение, отправляя GET /accounts/{accountId}/operations с опциональными параметрами `limit` и `afterId`.
-2. API Gateway перенаправляет запрос в сервис Analytics для выборки истории операций.
-3. Analytics возвращает список операций (включая пагинацию и возможный afterId).
-4. API Gateway возвращает клиенту ответ со списком операций.
-
-```mermaid
-sequenceDiagram
-  participant Client
-  participant APIGateway
-  participant Analytics
-  participant AnalyticsDB
-
-  Client->>APIGateway: GET /accounts/{accountId}/operations?limit=10&afterId={opId}
-  APIGateway->>Analytics: Запрос истории операций для {accountId}, limit, afterId
-  Analytics->>AnalyticsDB: SELECT * FROM operations WHERE account_id={accountId} AND id>={afterId} LIMIT 10
-  AnalyticsDB-->>Analytics: Список операций
-  Analytics-->>APIGateway: Операции (content, afterId)
-  APIGateway-->>Client: 200 OK (GetOperationsResponse)
-```
-
-## 8. План разработки и тестирования
-
-### 8.1 Основной проект (MVP)
-**Включает:**
-- Реализация сервиса переводов между пользователями (Bank, API Gateway, интеграция с готовой транзакционной БД)
-- Реализация сервиса Analytics (интеграция с готовой аналитической БД) для хранения и предоставления истории переводов
-- Интеграция брокера сообщений (Message Broker) для передачи событий о переводах из Bank в Analytics
-- Отображение истории переводов для пользователя через Analytics
-
-**План разработки:**
-1. Проектирование API для переводов и истории (история — через Analytics)
-2. Реализация API Gateway (роутинг, валидация)
-3. Реализация сервиса Bank (логика переводов)
-4. Реализация сервиса Analytics (история переводов)
-5. Интеграция с готовой транзакционной базой данных (Bank DB)
-6. Интеграция с готовой аналитической базой данных (Analytics DB)
-7. Интеграция с брокером сообщений (Message Broker)
-8. Документирование API
-
-**План тестирования:**
-- Модульные тесты для логики переводов (Bank) и истории (Analytics)
-- Интеграционные тесты взаимодействия Bank и Bank DB, Analytics и Analytics DB, взаимодействия через Message Broker
-- Тесты API Gateway (валидные/невалидные запросы)
-- Тесты на корректность истории переводов через Analytics
-- Проверка граничных случаев (недостаточно средств, несуществующий пользователь и т.д.)
-
-**Definition of Done (DoD) для MVP:**
-- Проведено 5 переводов между счетами
-- По каждому из счетов получена корректная история операций
-
-### 8.2 Расширенный проект (Advanced Scope)
-**Включает:**
-- Поддержка пополнения счёта через банковскую карту (BankCardAdapter, интеграция с внешним платёжным сервисом)
-- Реализация отказоустойчивости и масштабируемости
-
-**План разработки:**
-1. Реализация механизма пополнения счёта через банковскую карту (BankCardAdapter)
-2. Внедрение репликации и балансировки нагрузки (с использованием возможностей готовых решений)
-
-**План тестирования:**
-- Тесты на пополнение счёта через банковскую карту
-- Тесты на отказоустойчивость (имитация сбоев)
-- Тесты масштабируемости (нагрузочное тестирование)
-
-**Definition of Done (DoD) для расширенного проекта:**
-- Проведено успешное пополнение счета с помощью банковской карты
