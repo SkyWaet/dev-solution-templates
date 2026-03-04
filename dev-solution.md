@@ -86,30 +86,30 @@
 ```mermaid
 erDiagram
     ACCOUNT {
-        uuid id PK
-        uuid user_id
-        decimal balance "Denormalized for fast read"
-        timestamp created_at
-        timestamp updated_at
+        id uuid PK
+        user_id uuid
+        balance decimal "Denormalized for fast read"
+        created_at timestamp
+        updated_at timestamp
     }
     
     TRANSACTION {
-        uuid id PK
-        varchar type "TOPUP, TRANSFER"
-        varchar status "PENDING, SUCCEEDED, FAILED"
-        uuid source_account_id
-        uuid target_account_id
-        decimal amount
-        varchar idempotency_key "UNIQUE INDEX"
-        timestamp created_at
+        id uuid PK
+        type varchar "TOPUP, TRANSFER"
+        status varchar "PENDING, SUCCEEDED, FAILED"
+        source_account_id uuid
+        target_account_id uuid
+        amount decimal
+        idempotency_key varchar "UNIQUE INDEX"
+        created_at timestamp
     }
 
     LEDGER_ENTRY {
-        uuid id PK
-        uuid transaction_id FK
-        uuid account_id FK
-        decimal amount "Negative if DEBIT, Positive if CREDIT"
-        timestamp created_at
+        id uuid PK
+        transaction_id uuid FK
+        account_id uuid FK
+        amount decimal "Negative if DEBIT, Positive if CREDIT"
+        created_at timestamp
     }
 
     ACCOUNT ||--o{ TRANSACTION : "initiates"
@@ -139,7 +139,7 @@ erDiagram
 Основные компоненты:
 
 1. **API Gateway** — входная точка, обеспечивает роутинг, Rate Limiting (защита от фрода/DDoS) и аутентификацию.
-2. **Wallet Service** — 핵심 사업 сервис (Core Domain) для валидации операций, изменения баланса и записи в Ledger.
+2. **Wallet Service** — основной сервис (Core Domain) для валидации операций, изменения баланса и записи в Ledger.
 3. **Payment Provider Adapter** — интеграционный микросервис. Принимает коллбеки (вебхуки) от внешних платёжных шлюзов, нормализует их и перекладывает в очередь (или напрямую вызывает Wallet Service, если синхронно).
 4. **History & Analytics Service** — CQRS read-модель. Отдает клиенту историю транзакций, разгружая основную пишущую базу данных.
 5. **Sharded Ledger DB (PostgreSQL / CockroachDB)** — кластер транзакционной БД, разбитый на шарды по `account_id`. Содержит иммутабельный источник правды о деньгах.
@@ -184,10 +184,10 @@ graph TD
   %% Wallet Service interactions
   WalletService-->|Read/Update|RedisCluster
   WalletService-->|Transactions|LedgerDB
-  WalletService-->|Publish events (Outbox)|KafkaQueue
+  WalletService-->|"Publish events (Outbox)"|KafkaQueue
   
   %% Payment webhooks flow
-  PaymentAdapter-->|Publish normalized callback|KafkaQueue
+  PaymentAdapter-->|"Publish normalized callback"|KafkaQueue
   WalletService-->|Initiate Payment|PaymentProvider
   
   %% CQRS History flow
