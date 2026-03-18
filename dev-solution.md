@@ -214,6 +214,7 @@ graph LR
 5. Запрос возвращается клиенту.
 
 ```mermaid
+%%{init: {"themeVariables": {"fontSize": "22px"}}}%%
 sequenceDiagram
   participant Client
   participant APIGateway
